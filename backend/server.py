@@ -5312,6 +5312,23 @@ async def get_polls(
                             print(f"DEBUG: Error resolving mentioned users for option {option['id']}: {e}")
                             option_mentioned_users_data = []
                 
+                # 🎵 Get audio info for carousel video options
+                audio_info = None
+                if option.get("audio_id"):
+                    try:
+                        audio_doc = await db.user_audio.find_one({"id": option["audio_id"]})
+                        if audio_doc:
+                            audio_info = {
+                                "id": audio_doc["id"],
+                                "title": audio_doc["title"],
+                                "artist": audio_doc["artist"],
+                                "preview_url": audio_doc["public_url"],
+                                "duration": audio_doc["duration"],
+                                "waveform": audio_doc.get("waveform", [])
+                            }
+                    except Exception as e:
+                        print(f"DEBUG: Error loading audio for option {option['id']}: {e}")
+                
                 option_dict = {
                     "id": option["id"],
                     "text": option["text"],
@@ -5329,7 +5346,8 @@ async def get_polls(
                         "url": media_url,
                         "thumbnail": thumbnail_url or media_url,
                         "transform": option.get("media_transform")  # ✅ Include transform data
-                    } if media_url else None
+                    } if media_url else None,
+                    "audio": audio_info  # 🎵 Include extracted audio info
                 }
                 options.append(option_dict)
         
