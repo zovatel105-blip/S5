@@ -6155,9 +6155,17 @@ async def create_poll(
             # Get video file path from media_url
             media_url = option_data.get("media_url")
             if media_url and media_url.startswith("/api/uploads/"):
-                # Extract filename from URL
-                video_filename = media_url.split("/")[-1]
-                video_path = VIDEO_UPLOAD_DIR / video_filename
+                # Extract subdirectory and filename from URL
+                # URL format: /api/uploads/{subdir}/{filename}
+                url_parts = media_url.split("/")
+                if len(url_parts) >= 4:
+                    subdir = url_parts[-2]  # e.g., "general", "poll_options"
+                    video_filename = url_parts[-1]
+                    video_path = UPLOAD_DIR / subdir / video_filename
+                else:
+                    # Fallback: try just filename in general directory
+                    video_filename = media_url.split("/")[-1]
+                    video_path = UPLOAD_DIR / "general" / video_filename
                 
                 if video_path.exists():
                     print(f"🎵 [CAROUSEL AUDIO] Video file found: {video_path}")
