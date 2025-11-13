@@ -6118,10 +6118,79 @@ async def create_poll(
     
     # Create poll options
     options = []
+    extracted_audios = []  # Track extracted audios for carousel videos
+    
     for i, option_data in enumerate(poll_data.options):
         # 📱 MOBILE DEBUG: Log incoming transform data
         media_transform = option_data.get("media_transform")
         print(f"🔍 [BACKEND CROP DEBUG] Option {i}: media_transform = {media_transform}")
+        
+        # 🎵 CAROUSEL VIDEO AUDIO EXTRACTION
+        # Extract audio from videos in carousel layouts (layout='off')
+        option_audio_id = None
+        if (poll_data.layout == "off" and 
+            option_data.get("media_type") == "video" and 
+            option_data.get("media_url")):
+            
+            print(f"🎵 [CAROUSEL AUDIO] Detected video in carousel slot {i}, attempting audio extraction")
+            
+            # Get video file path from media_url
+            media_url = option_data.get("media_url")
+            if media_url and media_url.startswith("/api/uploads/"):
+                # Extract filename from URL
+                video_filename = media_url.split("/")[-1]
+                video_path = VIDEO_UPLOAD_DIR / video_filename
+                
+                if video_path.exists():
+                    print(f"🎵 [CAROUSEL AUDIO] Video file found: {video_path}")
+                    
+                    # Extract audio from video
+                    extraction_result = await extract_audio_from_video(
+                        str(video_path),
+                        current_user.id,
+                        video_filename
+                    )
+                    
+                    if extraction_result['success']:
+                        print(f"✅ [CAROUSEL AUDIO] Audio extracted successfully for slot {i}")
+                        
+                        # Create UserAudio record for extracted audio
+                        audio_data = UserAudio(
+                            title=extraction_result['title'],
+                            artist=current_user.display_name or current_user.username,
+                            original_filename=f"{video_filename}_audio",
+                            filename=extraction_result['audio_filename'],
+                            file_format='mp3',
+                            file_size=extraction_result['file_size'],
+                            duration=extraction_result['duration'],
+                            uploader_id=current_user.id,
+                            file_path=extraction_result['audio_path'],
+                            public_url=extraction_result['public_url'],
+                            waveform=extraction_result['waveform'],
+                            privacy=AudioPrivacy.PUBLIC,  # Public so it can be used in AudioDetailPage
+                            bitrate=extraction_result['bitrate'],
+                            sample_rate=extraction_result['sample_rate'],
+                            is_processed=True,
+                            is_original=True,
+                            category="Video Audio"
+                        )
+                        
+                        # Save to database
+                        await db.user_audio.insert_one(audio_data.dict())
+                        option_audio_id = audio_data.id
+                        
+                        extracted_audios.append({
+                            'slot_index': i,
+                            'audio_id': audio_data.id,
+                            'audio_url': extraction_result['public_url'],
+                            'audio_title': extraction_result['title']
+                        })
+                        
+                        print(f"✅ [CAROUSEL AUDIO] Audio saved to DB with ID: {audio_data.id}")
+                    else:
+                        print(f"❌ [CAROUSEL AUDIO] Failed to extract audio: {extraction_result.get('error')}")
+                else:
+                    print(f"⚠️ [CAROUSEL AUDIO] Video file not found: {video_path}")
         
         option = PollOption(
             user_id=current_user.id,  # For now, creator adds all options
@@ -6130,9 +6199,16 @@ async def create_poll(
             media_url=option_data.get("media_url"),
             thumbnail_url=option_data.get("thumbnail_url"),
             media_transform=media_transform,  # ✅ Include transform data
-            mentioned_users=option_data.get("mentioned_users", [])
+            mentioned_users=option_data.get("mentioned_users", []),
+            audio_id=option_audio_id  # ✅ Store extracted audio ID with option
         )
         options.append(option)
+    
+    # Log extracted audios summary
+    if extracted_audios:
+        print(f"🎵 [CAROUSEL AUDIO] Summary: Extracted {len(extracted_audios)} audios from carousel videos")
+        for audio_info in extracted_audios:
+            print(f"   - Slot {audio_info['slot_index']}: {audio_info['audio_title']} (ID: {audio_info['audio_id']})")
     
     # Validate mentioned users exist before saving
     valid_mentioned_users = []
