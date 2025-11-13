@@ -427,6 +427,7 @@ class PollOption(BaseModel):
     thumbnail_url: Optional[str] = None
     media_transform: Optional[dict] = None  # ✅ Transform data for image cropping/positioning
     mentioned_users: List[str] = []  # List of user IDs mentioned in this option
+    audio_id: Optional[str] = None  # 🎵 ID of extracted audio (for carousel videos)
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 class Poll(BaseModel):
