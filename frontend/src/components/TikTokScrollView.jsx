@@ -419,6 +419,106 @@ const TikTokPollCard = ({
     };
   }, [audioContextActivated]);
 
+  // 🎵 CAROUSEL VIDEO AUDIO SYNC - Reproduce el audio del video visible en el carrusel
+  useEffect(() => {
+    const handleCarouselAudioSync = async () => {
+      // Solo procesar si:
+      // 1. El post está activo
+      // 2. Es un carrusel (layout === 'off')
+      // 3. No tiene música de fondo asignada (poll.music)
+      const isCarousel = poll.layout === 'off';
+      const hasBackgroundMusic = poll.music && poll.music.preview_url;
+      
+      if (!isActive || !isCarousel || hasBackgroundMusic) {
+        // Si no es un carrusel activo sin música de fondo, no hacer nada
+        return;
+      }
+      
+      // Obtener el slot actual del carrusel
+      const currentOption = poll.options?.[currentSlide];
+      if (!currentOption) return;
+      
+      // Verificar si el slot actual tiene video con audio extraído
+      const hasVideoAudio = currentOption.media?.type === 'video' && currentOption.audio;
+      
+      console.log(`🎵 CAROUSEL AUDIO SYNC - Post #${index} Slot ${currentSlide}:`);
+      console.log(`  ▶️ Active: ${isActive}`);
+      console.log(`  🎠 Is Carousel: ${isCarousel}`);
+      console.log(`  🎵 Has Video Audio: ${hasVideoAudio}`);
+      console.log(`  🎵 Audio: ${currentOption.audio?.title || 'N/A'}`);
+      
+      if (hasVideoAudio) {
+        const videoAudio = currentOption.audio;
+        const currentPostId = audioManager.getCurrentPostId();
+        const isPlayingThisSlot = currentPostId === `${poll.id}-slot-${currentSlide}`;
+        
+        console.log(`  🔊 Currently Playing: ${currentPostId || 'None'}`);
+        console.log(`  ✅ Is Playing This Slot: ${isPlayingThisSlot}`);
+        
+        if (!isPlayingThisSlot) {
+          try {
+            // Activar contexto de audio si es necesario
+            if (!audioContextActivated) {
+              console.log('🔧 Activating audio context for carousel video...');
+              const activated = await audioManager.activateAudioContext();
+              setAudioContextActivated(activated);
+              if (!activated) {
+                console.warn('⚠️ Failed to activate audio context');
+                return;
+              }
+            }
+            
+            // Detener audio anterior
+            console.log('⏹️ Stopping previous audio...');
+            await audioManager.stop();
+            
+            // Pequeña pausa para sincronización
+            await new Promise(resolve => setTimeout(resolve, 100));
+            
+            // Reproducir audio del video del slot actual
+            console.log(`▶️ Playing carousel video audio: ${videoAudio.title}`);
+            const success = await audioManager.play(videoAudio.preview_url, {
+              startTime: 0,
+              loop: true,
+              volume: 0.7,
+              postId: `${poll.id}-slot-${currentSlide}` // ID único por slot
+            });
+            
+            if (success) {
+              setIsMusicPlaying(true);
+              console.log(`✅ Successfully playing carousel video audio: ${videoAudio.title}`);
+            } else {
+              console.error('❌ Failed to start carousel audio playback');
+              setIsMusicPlaying(false);
+            }
+          } catch (error) {
+            console.error('❌ Carousel audio sync error:', error);
+            setIsMusicPlaying(false);
+          }
+        } else {
+          // Ya está reproduciendo el audio correcto para este slot
+          console.log('✅ Already playing correct audio for this carousel slot');
+          setIsMusicPlaying(true);
+        }
+      } else {
+        // Slot actual sin audio - detener reproducción
+        console.log('⏸️ Current carousel slot has no audio - stopping playback');
+        const currentPostId = audioManager.getCurrentPostId();
+        // Solo detener si era audio de este carrusel
+        if (currentPostId && currentPostId.startsWith(`${poll.id}-slot-`)) {
+          await audioManager.stop();
+          setIsMusicPlaying(false);
+        }
+      }
+    };
+    
+    // Ejecutar con delay para evitar conflictos
+    const syncTimeout = setTimeout(handleCarouselAudioSync, 50);
+    
+    return () => clearTimeout(syncTimeout);
+  }, [isActive, poll.layout, poll.music, poll.options, poll.id, currentSlide, audioContextActivated, index]);
+
+
   const handleVote = (optionId) => {
     if (!poll.userVote) {
       onVote(poll.id, optionId);
