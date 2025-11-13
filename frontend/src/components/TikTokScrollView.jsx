@@ -972,18 +972,63 @@ const TikTokPollCard = ({
           </div>
           
           {/* Music Player - Right side, same height as buttons con autoplay */}
-          {poll.music && (
-            <MusicPlayer
-              music={poll.music}
-              isVisible={isActive}
-              onTogglePlay={handleMusicToggle}
-              autoPlay={true}  // ✅ REPRODUCCIÓN AUTOMÁTICA ACTIVADA
-              loop={true}     // 🔄 LOOP AUTOMÁTICO HABILITADO
-              authorAvatar={poll.author?.avatar_url}
-              authorUsername={poll.author?.username || poll.author?.display_name}
-              className="flex-shrink-0"
-            />
-          )}
+          {(() => {
+            // Determinar qué audio mostrar:
+            // 1. Si tiene música de fondo (poll.music), usar esa
+            // 2. Si es carrusel con video que tiene audio extraído, usar ese
+            const hasBackgroundMusic = poll.music && poll.music.preview_url;
+            const isCarousel = poll.layout === 'off';
+            const currentOption = poll.options?.[currentSlide];
+            const hasVideoAudio = isCarousel && currentOption?.media?.type === 'video' && currentOption?.audio;
+            
+            // Música a mostrar
+            let musicToShow = null;
+            let audioId = null;
+            
+            if (hasBackgroundMusic) {
+              // Usar música de fondo
+              musicToShow = poll.music;
+              audioId = poll.music.id || poll.music_id;
+            } else if (hasVideoAudio) {
+              // Usar audio extraído del video
+              musicToShow = {
+                id: currentOption.audio.id,
+                title: currentOption.audio.title,
+                artist: currentOption.audio.artist,
+                preview_url: currentOption.audio.preview_url,
+                waveform: currentOption.audio.waveform
+              };
+              audioId = currentOption.audio.id;
+            }
+            
+            // Handler para navegar a AudioDetailPage
+            const handleNavigateToAudio = (e) => {
+              if (audioId) {
+                console.log(`🎵 Navigating to AudioDetailPage with ID: ${audioId}`);
+                navigate(`/audio/${audioId}`);
+                e.stopPropagation(); // Prevenir otros eventos
+              }
+            };
+            
+            return musicToShow ? (
+              <div 
+                onClick={handleNavigateToAudio}
+                className="cursor-pointer flex-shrink-0"
+                title="Ver detalles del audio"
+              >
+                <MusicPlayer
+                  music={musicToShow}
+                  isVisible={isActive}
+                  onTogglePlay={handleMusicToggle}
+                  autoPlay={true}  // ✅ REPRODUCCIÓN AUTOMÁTICA ACTIVADA
+                  loop={true}     // 🔄 LOOP AUTOMÁTICO HABILITADO
+                  authorAvatar={poll.author?.avatar_url}
+                  authorUsername={poll.author?.username || poll.author?.display_name}
+                  className="flex-shrink-0"
+                />
+              </div>
+            ) : null;
+          })()}
         </div>
       </div>
 
