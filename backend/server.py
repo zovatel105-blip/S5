@@ -608,6 +608,117 @@ def validate_audio_file(file: UploadFile) -> dict:
         'format': file_extension
     }
 
+
+async def extract_audio_from_video(video_path: str, user_id: str, video_filename: str) -> dict:
+    """
+    Extrae audio de un archivo de video usando FFmpeg
+    
+    Args:
+        video_path: Ruta del archivo de video
+        user_id: ID del usuario que subió el video
+        video_filename: Nombre original del archivo de video
+        
+    Returns:
+        dict con información del audio extraído o error
+    """
+    import subprocess
+    import tempfile
+    import shutil
+    
+    try:
+        print(f"🎵 Extracting audio from video: {video_filename}")
+        
+        # Crear nombre único para el archivo de audio
+        audio_filename = f"audio_{user_id}_{str(uuid.uuid4())[:8]}.mp3"
+        audio_path = AUDIO_UPLOAD_DIR / audio_filename
+        
+        # Comando FFmpeg para extraer audio
+        cmd = [
+            'ffmpeg',
+            '-i', video_path,           # Input video
+            '-vn',                       # No video (solo audio)
+            '-acodec', 'libmp3lame',    # Codec MP3
+            '-ab', '128k',               # Bitrate 128kbps
+            '-ar', '44100',              # Sample rate 44.1kHz
+            '-ac', '2',                  # 2 canales (stereo)
+            '-y',                        # Sobrescribir si existe
+            str(audio_path)
+        ]
+        
+        # Ejecutar FFmpeg
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        
+        if result.returncode != 0:
+            print(f"❌ FFmpeg extraction failed: {result.stderr}")
+            return {
+                'success': False,
+                'error': f"Failed to extract audio from video: {result.stderr[:200]}"
+            }
+        
+        # Verificar que el archivo se creó
+        if not audio_path.exists():
+            return {
+                'success': False,
+                'error': 'Audio file was not created'
+            }
+        
+        # Obtener duración del audio con FFprobe
+        probe_cmd = [
+            'ffprobe', '-v', 'quiet', '-print_format', 'json',
+            '-show_format', '-show_streams', str(audio_path)
+        ]
+        
+        probe_result = subprocess.run(probe_cmd, capture_output=True, text=True)
+        
+        duration = 30  # Default duration
+        if probe_result.returncode == 0:
+            import json
+            probe_data = json.loads(probe_result.stdout)
+            format_info = probe_data.get('format', {})
+            duration = float(format_info.get('duration', 30))
+        
+        # Generar waveform
+        waveform = generate_waveform(str(audio_path))
+        
+        # Obtener tamaño del archivo
+        file_size = audio_path.stat().st_size
+        
+        # Crear URL pública
+        public_url = f"/api/uploads/audio/{audio_filename}"
+        
+        # Crear título basado en el nombre del video
+        video_base_name = video_filename.rsplit('.', 1)[0]
+        audio_title = f"Audio de {video_base_name}"
+        
+        print(f"✅ Audio extracted successfully: {audio_filename}, duration: {duration:.1f}s")
+        
+        return {
+            'success': True,
+            'audio_path': str(audio_path),
+            'audio_filename': audio_filename,
+            'public_url': public_url,
+            'duration': int(duration),
+            'file_size': file_size,
+            'waveform': waveform,
+            'title': audio_title,
+            'bitrate': 128,
+            'sample_rate': 44100
+        }
+        
+    except subprocess.TimeoutExpired:
+        print(f"❌ FFmpeg timeout extracting audio from {video_filename}")
+        return {
+            'success': False,
+            'error': 'Audio extraction timeout (video too long or corrupted)'
+        }
+    except Exception as e:
+        print(f"❌ Error extracting audio from video: {str(e)}")
+        return {
+            'success': False,
+            'error': f"Error extracting audio: {str(e)}"
+        }
+
+
 # =============  MUSIC UTILITIES =============
 
 async def search_itunes_track(artist: str, track: str):
